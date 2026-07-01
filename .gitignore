@@ -15,6 +15,7 @@ zig-pkg
 *.bak
 *.bak.*
 *.exe
+*.exec
 *.o
 
 ##
