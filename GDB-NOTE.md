@@ -45,12 +45,16 @@ You can set as many as you want. Other handy forms:
 | form                         | stops at                                    |
 | :- | :- |
 | `break myprog.zig:20`          | line 20 of that file                        |
-| `break myFunction`             | the start of a function (plain name)        |
-| `break 'myprog.myFunction'`    | a function named inside a struct or file    |
+| `break 'myprog.myFunction'`    | the start of a function (full name, quoted) |
 
-Note on names: zig puts functions under their file or struct, so the full name
-looks like `myprog.Worker.step`. When a plain name is not found, wrap the full
-name in single quotes. Using line numbers avoids this completely.
+Note on names: zig puts every function under its file or struct, so the full
+name looks like `myprog.myFunction` or `myprog.Worker.step`. A bare
+`break myFunction` fails with "Function myFunction not defined". Wrap the full
+name in single quotes, and find the exact name with `info functions myFunction`.
+
+Important limit of the normal build: line breakpoints only work inside `main`.
+A line inside any other function (a helper, a method) reports "No compiled code
+for line N". To break by line anywhere, see section 8.
 
 ## 4. Run it
 
@@ -74,6 +78,10 @@ Common commands once you are paused:
 | `bt`       |     | show the call stack (who called who)                 |
 
 Try it: after stopping, type `next` a few times to walk line by line.
+
+Note: with the normal build, `step` does not actually go inside your own
+functions (they have no line info, so it behaves like `next`). To step into a
+function, build with the LLVM backend, see section 8.
 
 ## 6. Look at values (read)
 
@@ -139,58 +147,66 @@ Why this is useful: force an `if` down the other path, skip a slow loop by
 setting its counter near the end, or fake an error value to test a handler,
 all without editing and rebuilding.
 
-## 8. Real projects: src/, libraries, and other folders
+## 8. Real projects: breaking by line in any function
 
-In a normal `zig build` project the code sits in `src/` and often uses libraries
-from other folders or packages. Can you do `break file.zig:123` like in C or C++?
-Yes, but it depends on one thing: is that file a module root or a secondary file.
+In a normal `zig build` project the code sits in `src/` and is split across many
+functions and files. You will quickly hit this: `break myprog.zig:20` works if
+line 20 is inside `main`, but `break myprog.zig:40` inside a helper function
+fails with "No compiled code for line 40".
 
-- Module root file: the one file each module points at. Your `src/main.zig`, and
-  each library's main file (for example `lib/greet/greet.zig`). These always
-  carry line numbers, in any folder. `break main.zig:9` and `break greet.zig:5`
-  work out of the box, exactly the C or C++ habit.
-- Secondary file: a file pulled into a module with `@import("util.zig")`, so
-  `src/util.zig` is part of the exe module, not its own module. With the normal
-  build these carry no line numbers, so `break src/util.zig:6` fails with
-  "No compiled code for line 6".
+The reason: the default zig backend (self-hosted) writes very little line
+information. In practice only `main` gets usable line numbers. Your own helper
+functions, methods, and files pulled in with `@import(...)` do not, so line
+breakpoints and `step` into them do not work.
 
-So a separate library gets full line breaks even in a normal build. Only the
-extra files imported inside a module lose their line numbers.
+Two ways to deal with it:
 
-Two ways to break inside a secondary file:
+1. Stop at a function by name (works with the normal build). Use the full name
+   in quotes:
+   ```
+   break 'myprog.myFunction'
+   ```
+   Find the exact name with `info functions myFunction`. You stop at the first
+   line of the function and can read its inputs with `info args`, but you cannot
+   line-step the body.
 
-1. Stop at a function by name (works with the normal build). The name is the file
-   plus the function:
-   ```
-   break 'util.sumTo'
-   ```
-   Find the exact name with `info functions sumTo`. You can read inputs there,
-   but cannot line-step the body.
+2. Build with the LLVM backend to get full line numbers everywhere, then break
+   by line just like C or C++. How you turn it on depends on how you build:
 
-2. Turn on the LLVM backend to get line numbers for every file, then break by
-   line just like C or C++. With `zig build`, set it on the executable in
-   build.zig:
+   With `zig build` (a project with a build.zig): edit build.zig and set the
+   `use_llvm` field on the executable, then rebuild.
    ```
-   exe.use_llvm = true;
+   const exe = b.addExecutable(.{
+       .name = "myprog",
+       .root_module = exe_mod,
+       .use_llvm = true,
+   });
    ```
-   (some projects expose this as an option, for example `zig build -Duse-llvm=true`).
-   With a single-file build instead, add `-fllvm`:
+   Warning: `zig build -Duse-llvm=true` is NOT a built-in flag. Passing it errors
+   with `invalid option: -Duse-llvm` unless that build.zig itself declared the
+   option with `b.option(...)`. Editing the `use_llvm` field is the reliable way.
+
+   With a single-file build (`zig build-exe`): add `-fllvm` on the command line.
    ```
-   zig build-exe myprog.zig -fllvm -femit-bin=myprog
+   zig build-exe src/main.zig -fllvm -femit-bin=myprog
    ```
-   Now every file behaves the same:
+
+   Either way, once built with LLVM every function behaves the same. Line
+   breakpoints, `step` into calls, and `info locals` all work anywhere:
    ```
    break src/util.zig:6
    run
+   step
    info locals
    ```
-   Trade-off: the LLVM build is slower. Use it while stepping through secondary
-   files, the normal build otherwise.
+   Trade-off: the LLVM build is slower. Use it while stepping through code, the
+   normal build otherwise.
 
-Handy notes:
+Handy notes for many files and folders:
 - gdb matches files by name, so `break util.zig:6` and `break src/util.zig:6`
   both work. The folder in front is optional.
 - `info sources` lists every source file gdb knows about.
+- `info functions NAME` finds the full quoted name of a function.
 - `list src/util.zig:1` views a file even when you cannot break inside it.
 - Run gdb from the folder where you built, so it finds the sources. If you moved
   the build, point gdb at them:
@@ -259,9 +275,8 @@ quit
 | all locals              | `info locals`              |
 | show nearby source      | `list`                     |
 | call stack              | `bt`                       |
-| stop in a module/library file | `break greet.zig:5`   |
-| stop in a secondary file  | `break 'util.func'`       |
+| stop at a function (not main) | `break 'myprog.func'`  |
 | find a function name     | `info functions func`     |
-| line-step secondary files | build with `-fllvm`      |
+| line-break/step any function | LLVM build: `.use_llvm = true` in build.zig, or `-fllvm` with build-exe |
 | leave                   | `quit`                     |
 ```
