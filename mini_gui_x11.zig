@@ -965,9 +965,9 @@ fn loadFirstAvailableFont(allocator: std.mem.Allocator, io: std.Io) !Font {
 }
 
 // Run:
-// zig run mini_gui.zig -lc -lX11 -lm -target x86_64-linux-gnu.2.40 -L/usr/lib -I/usr/include
+// zig run mini_gui_x11.zig -lc -lX11 -lm -target x86_64-linux-gnu.2.40 -L/usr/lib -I/usr/include
 // Compile it as exec:
-// zig build-exe mini_gui.zig -lc -lX11 -lm -target x86_64-linux-gnu.2.40 -L/usr/lib -I/usr/include -femit-bin=mini_gui.exec
+// zig build-exe mini_gui_x11.zig -lc -lX11 -lm -target x86_64-linux-gnu.2.40 -L/usr/lib -I/usr/include -femit-bin=mini_gui_x11.exec
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const allocator = init.arena.allocator();
