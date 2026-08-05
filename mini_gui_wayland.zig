@@ -1467,6 +1467,69 @@ fn loadFirstAvailableFont(allocator: std.mem.Allocator, io: std.Io) !Font {
 }
 
 // --------------------------------------------------------- //
+
+// Run:
+// zig run mini_gui_wayland.zig
+// Compile it as exec:
+// zig build-exe mini_gui_wayland.zig -femit-bin=mini_gui_wayland.exec
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = init.arena.allocator();
+
+    var font = try loadFirstAvailableFont(allocator, io);
+
+    const window_width: u32 = 400;
+    const window_height: u32 = 220;
+
+    var window = try Window.init(init.environ_map, "mini_gui counter", window_width, window_height);
+    defer window.deinit();
+
+    const button = Button{
+        .x = 100,
+        .y = 130,
+        .width = 200,
+        .height = 56,
+        .text = "Increment",
+        .pixel_height = 20,
+    };
+
+    var counter: u32 = 0;
+    var button_pressed = false;
+    var text_buffer: [64]u8 = undefined;
+
+    while (true) {
+        const label_text = try std.fmt.bufPrint(&text_buffer, "current value: {d}", .{counter});
+
+        window.framebuffer.fillRect(0, 0, @intCast(window_width), @intCast(window_height), .{ .red = 235, .green = 235, .blue = 238 });
+
+        const label = Label{
+            .x = 32,
+            .y = 70,
+            .text = label_text,
+            .color = .{ .red = 25, .green = 25, .blue = 28 },
+            .pixel_height = 24,
+        };
+        try label.draw(&window.framebuffer, &font, allocator);
+        try button.draw(&window.framebuffer, &font, allocator, button_pressed);
+
+        try window.present();
+
+        const app_event = try window.nextEvent();
+        switch (app_event.kind) {
+            .close => break,
+            .mouse_down => {
+                if (app_event.button == 1 and button.containsPoint(app_event.x, app_event.y)) button_pressed = true;
+            },
+            .mouse_up => {
+                if (app_event.button == 1 and button_pressed and button.containsPoint(app_event.x, app_event.y)) counter += 1;
+                button_pressed = false;
+            },
+            .expose, .other => {},
+        }
+    }
+}
+
+// --------------------------------------------------------- //
 // --------------------------------------------------------- //
 
 test "mini_gui wayland: request header, packs total size and opcode" {
@@ -1536,65 +1599,3 @@ test "mini_gui wayland: button hit test, accepts inside and rejects the far edge
     try std.testing.expect(!button.containsPoint(99, 158));
 }
 
-// --------------------------------------------------------- //
-
-// Run:
-// zig run mini_gui_wayland.zig
-// Compile it as exec:
-// zig build-exe mini_gui_wayland.zig -femit-bin=mini_gui_wayland.exec
-pub fn main(init: std.process.Init) !void {
-    const io = init.io;
-    const allocator = init.arena.allocator();
-
-    var font = try loadFirstAvailableFont(allocator, io);
-
-    const window_width: u32 = 400;
-    const window_height: u32 = 220;
-
-    var window = try Window.init(init.environ_map, "mini_gui counter", window_width, window_height);
-    defer window.deinit();
-
-    const button = Button{
-        .x = 100,
-        .y = 130,
-        .width = 200,
-        .height = 56,
-        .text = "Increment",
-        .pixel_height = 20,
-    };
-
-    var counter: u32 = 0;
-    var button_pressed = false;
-    var text_buffer: [64]u8 = undefined;
-
-    while (true) {
-        const label_text = try std.fmt.bufPrint(&text_buffer, "current value: {d}", .{counter});
-
-        window.framebuffer.fillRect(0, 0, @intCast(window_width), @intCast(window_height), .{ .red = 235, .green = 235, .blue = 238 });
-
-        const label = Label{
-            .x = 32,
-            .y = 70,
-            .text = label_text,
-            .color = .{ .red = 25, .green = 25, .blue = 28 },
-            .pixel_height = 24,
-        };
-        try label.draw(&window.framebuffer, &font, allocator);
-        try button.draw(&window.framebuffer, &font, allocator, button_pressed);
-
-        try window.present();
-
-        const app_event = try window.nextEvent();
-        switch (app_event.kind) {
-            .close => break,
-            .mouse_down => {
-                if (app_event.button == 1 and button.containsPoint(app_event.x, app_event.y)) button_pressed = true;
-            },
-            .mouse_up => {
-                if (app_event.button == 1 and button_pressed and button.containsPoint(app_event.x, app_event.y)) counter += 1;
-                button_pressed = false;
-            },
-            .expose, .other => {},
-        }
-    }
-}
